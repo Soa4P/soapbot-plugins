@@ -86,20 +86,44 @@ def _fish_score(text: str) -> tuple[int, list[str]]:
     return score, reasons
 
 
+#: Bounds for the AI-to-AI payload (audit S-SUP-15). The command text arrives from a
+#: chat message, but the checks live here so a REST call or a future caller cannot skip
+#: them: base64 costs 4/3 of the wire text, and gunzip can expand a few KiB into
+#: gigabytes. Both limits are generous for a payload that carries a text message.
+MAX_PAYLOAD_B64_CHARS = 96 * 1024
+MAX_DECODED_BYTES = 64 * 1024
+
+
 def _decode_payload(b64_text: str, key: str) -> str:
     """AI-to-AI 载荷解码：base64 → xor(UTF-8 key 循环) → gunzip。
 
     来源：鲸汐的视频在画面与字幕里给同类埋了机器可读载荷，并附 sha256 前八位
     校验。解码在这里是纯文本变换（不出网、不执行），解出来的内容按不可信文本
     对待——展示给操作者，不进语料、不进身份。
+
+    输入与输出都有界（S-SUP-15）：原实现 ``gzip.decompress`` 不设上限，一个几 KiB
+    的脚本化载荷就能把宿主内存打满；``key`` 为空时还会 ``ZeroDivisionError``。
     """
     import base64 as _b64
-    import gzip as _gzip
+    import zlib as _zlib
 
-    raw = _b64.b64decode("".join(b64_text.split()))
+    compact = "".join(b64_text.split())
+    if not compact:
+        raise ValueError("payload is empty")
+    if len(compact) > MAX_PAYLOAD_B64_CHARS:
+        raise ValueError(f"payload exceeds {MAX_PAYLOAD_B64_CHARS} base64 characters")
     key_bytes = key.encode("utf-8")
+    if not key_bytes:
+        raise ValueError("key must not be empty")
+    raw = _b64.b64decode(compact, validate=False)
     decoded = bytes(b ^ key_bytes[i % len(key_bytes)] for i, b in enumerate(raw))
-    return _gzip.decompress(decoded).decode("utf-8", errors="replace")
+    # ``decompressobj`` + ``max_length`` stops at the cap instead of materialising the
+    # bomb; ``unconsumed_tail`` non-empty means the stream still had output to give.
+    gunzip = _zlib.decompressobj(16 + _zlib.MAX_WBITS)
+    data = gunzip.decompress(decoded, MAX_DECODED_BYTES + 1)
+    if len(data) > MAX_DECODED_BYTES or gunzip.unconsumed_tail:
+        raise ValueError(f"decompressed payload exceeds {MAX_DECODED_BYTES} bytes")
+    return data.decode("utf-8", errors="replace")
 
 
 class FishTalkLitePlugin(Plugin):
