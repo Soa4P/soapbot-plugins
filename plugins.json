@@ -48,13 +48,14 @@
     },
     {
       "name": "fishtalk-lite",
-      "latest": "0.4.0",
+      "latest": "0.4.1",
       "versions": [
         "0.1.0",
         "0.1.1",
         "0.3.0",
         "0.3.1",
-        "0.4.0"
+        "0.4.0",
+        "0.4.1"
       ],
       "summary": "收 B 站视频语料，发话前做八股检查。改编自 fishtalk 的 collect/check/forget。",
       "author": "Soa4P",
@@ -136,12 +137,13 @@
     },
     {
       "name": "qzone-composer",
-      "latest": "0.2.0",
+      "latest": "0.2.1",
       "versions": [
         "0.1.0",
         "0.1.1",
         "0.1.2",
-        "0.2.0"
+        "0.2.0",
+        "0.2.1"
       ],
       "summary": "QQ 空间素材草稿助手：每天从允许列表 RSS 抓素材、脱敏起草一句话，提醒后人工 /qzc-confirm 发布（三重确认最后一道）。改编自 dsh-qzone，不自动发帖。",
       "author": "Soa4P",

@@ -63,7 +63,9 @@ _SENSITIVE = re.compile(
     r"1[3-9]\d{9}"                       # 手机号
     r"|[1-9]\d{5}(?:19|20)?\d{2}(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])\d{3}[\dXx]"  # 身份证
     r"|\b\d{5,12}\b"                     # QQ 号/群号形态的长数字串
-    r"|[A-Za-z]:\\\\[^\\s\"]+"           # Windows 路径
+    # 一个反斜杠，不是两个：原写法 ``\\\\`` 在正则里要求 **两个** 字面反斜杠，
+    # 正常的 ``C:\Users\...`` 反而不命中（S-SUP-16）。
+    r"|[A-Za-z]:\\[^\s\"]+"
     r"|\b(?:key|token|secret|password)\s*[=:]"  # 凭据形态
 )
 
@@ -212,8 +214,9 @@ def _pick_from_rss(body: bytes, *, source: str) -> tuple[str, str] | None:
     """从 RSS/Atom 里挑第一条标题。脱敏不过就跳过，全被拦返回 None（宁缺毋滥）。"""
     if len(body) > FEED_BODY_MAX:
         return None
-    head = body[:4096].decode("utf-8", errors="replace")
-    if _FEED_FORBIDDEN.search(head):
+    # 全篇扫描，不是前 4 KiB：XML 允许在 DOCTYPE 前放任意注释/空白，前缀填充就能
+    # 把 ``<!DOCTYPE`` 推到检查窗口之外（S-SUP-16）。上限 512 KiB，正则成本可接受。
+    if _FEED_FORBIDDEN.search(body.decode("utf-8", errors="replace")):
         # 外部 XML 带 DOCTYPE/ENTITY 一律拒绝：标准库解析器不做实体扩展防护。
         return None
     try:

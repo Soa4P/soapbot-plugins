@@ -134,6 +134,13 @@
         "digest": "sha256:dfeddadf506ecfc23b8b8d9d6bcaacf76b01c7d7a449b225b76f9e0cef017f61",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/fishtalk-lite-0.4.0/fishtalk-lite-0.4.0.zip"
+      },
+      {
+        "version": "0.4.1",
+        "released_at": "2026-12-09",
+        "digest": "sha256:097e3ce51af98e1bf9c2f8b93fd248b3b840d1f9d0d3c6f5ab4c9174bb3d384a",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/fishtalk-lite-0.4.1/fishtalk-lite-0.4.1.zip"
       }
     ],
     "auto-chat": [
@@ -335,6 +342,13 @@
         "digest": "sha256:ed88e61227489ae0fee08c465f86aae8fd516535cfa0f9a0a6a898636ecb0613",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/qzone-composer-0.2.0/qzone-composer-0.2.0.zip"
+      },
+      {
+        "version": "0.2.1",
+        "released_at": "2026-12-09",
+        "digest": "sha256:5ae27ba079c361bdc355b9138794678b69583468b96e0c38f8623931a9221af8",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/qzone-composer-0.2.1/qzone-composer-0.2.1.zip"
       }
     ],
     "novel-desk": [
