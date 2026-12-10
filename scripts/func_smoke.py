@@ -72,10 +72,12 @@ def _caller():
     )
 
 
-async def run_package(name: str, temp: str, fails: list[str]) -> None:
+async def run_package(
+    name: str, temp: str, fails: list[str], packages_dir: Path = PACKAGES
+) -> None:
     plugins_dir = Path(temp) / "plugins"
     plugins_dir.mkdir(exist_ok=True)
-    shutil.copytree(PACKAGES / name, plugins_dir / name)
+    shutil.copytree(packages_dir / name, plugins_dir / name)
     from soapbot.plugins.dispatch import PluginManager
     from soapbot.plugins.loader import PluginLoader
     from soapbot.plugins.supervisor import PluginSupervisor
@@ -128,7 +130,13 @@ async def run_package(name: str, temp: str, fails: list[str]) -> None:
 async def main() -> int:
     parser = argparse.ArgumentParser(description="功能级隔离冒烟：真 worker 驱动存储触碰型命令")
     parser.add_argument("--plugins", default="", help="逗号分隔；空 = 全部有 PLAN 条目的包")
+    parser.add_argument(
+        "--packages-dir",
+        default=str(PACKAGES),
+        help="插件包根目录（PR 冒烟时指向被审的 packages/，脚本本身用 base 分支）",
+    )
     args = parser.parse_args()
+    packages = Path(args.packages_dir)
 
     wanted = [s.strip() for s in args.plugins.split(",") if s.strip()] or sorted(
         set(PLAN) | set(HOOKS_TO_FIRE)
@@ -138,12 +146,12 @@ async def main() -> int:
         if name not in PLAN and name not in HOOKS_TO_FIRE:
             print(f"[skip] {name}: 无 PLAN 条目（请在 scripts/func_smoke.py 登记）")
             continue
-        if not (PACKAGES / name).is_dir():
-            print(f"[FAIL] {name}: packages/ 下不存在")
+        if not (packages / name).is_dir():
+            print(f"[FAIL] {name}: {packages}/ 下不存在")
             fails.append(f"{name}/missing")
             continue
         with tempfile.TemporaryDirectory() as temp:
-            await run_package(name, temp, fails)
+            await run_package(name, temp, fails, packages)
     print()
     print("全部通过" if not fails else f"{len(fails)} 项失败: {fails}")
     return 1 if fails else 0

@@ -2,9 +2,9 @@
 
 本文回答：用户圈定的参考仓库，各自改编成什么、改编时砍了什么、为什么。改编的
 总原则只有一条——**运行时不照搬，功能对照改编**：dsh 插件跑在宿主进程内（JS
-bundle），soapbot 插件跑在 `python -I` 子进程里、每个能力都要过宿主的 capability
-白名单。凡是 soapbot 能力面给不了的东西（本地 Whisper、屏幕截取、回复管线拦截），
-宁可列为「待宿主能力」，也不在插件里绕边界。
+bundle），soapbot 插件跑在 `python -I` 子进程里、每个能力都要过宿主的双重门
+（manifest 声明 ∩ 操作者批准）。凡是 soapbot 能力面给不了的东西（本地 Whisper、
+屏幕截取、回复管线拦截），宁可列为「待宿主能力」，也不在插件里绕边界。
 
 > 状态标记：✅ 已落 `packages/`（digest 占位，发版后回填）；🚧 待宿主能力，先有设计；
 > ⛔ 评估后不改编，理由写明。
@@ -50,8 +50,11 @@ bundle），soapbot 插件跑在 `python -I` 子进程里、每个能力都要�
 每个包的 README 都写了「读了什么/发到哪里/留不留副本」；这里是边界层面的硬核对：
 
 1. **出站目的地**：`weather-alert` 只碰 nmc.cn 与 open-meteo；`bili-scroll` 与
-   `fishtalk-lite` 只碰 api.bilibili.com（经 `bilibili` 能力，宿主钉死）。没有任何
-   插件请求「任意 URL」的自由——这是 `http` 能力与 `bilibili` 能力的差别。
+   `fishtalk-lite` 只碰 api.bilibili.com（经 `bilibili` 能力，宿主钉死）。
+   **更正（S-SUP-17）**：`http` 能力默认**没有目的地白名单**——宿主只做 SSRF 防护
+   （拒绝私网/元数据/重定向/超限），任意公网 host 可达。需要"只允许某几个域名"的
+   插件应把目的地写死在代码里，并在 README 明说；批准 `http` 本身就是"允许它访问
+   任意公网"的决定。
 2. **凭据**：`bilibili` 能力的 Cookie 由宿主在请求时注入，四个包的**可执行源码**里
    `Cookie`/`SESSDATA` 零命中（唯一的字样是两个 manifest 说明里告诉操作者去配
    `SOAPBOT_BILI_COOKIE` 这个名字——配置项名称不是凭据本身）。

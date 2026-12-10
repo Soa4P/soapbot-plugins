@@ -165,6 +165,10 @@ def main() -> int:
     if isinstance(det, dict):
         if det.get("version"):
             det["version"] = new_version
+        # Reviewer-facing capabilities must follow the manifest on every release;
+        # patch bumps used to leave them stale (S-SUP-13). The validator now fails
+        # on drift, and this keeps a release from creating it in the first place.
+        det["capabilities"] = sorted(str(item) for item in manifest.get("capabilities") or [])
     else:
         # 新包首发：从 manifest 建 details 条目（与既有包的形状一致）。
         details["details"][name] = {

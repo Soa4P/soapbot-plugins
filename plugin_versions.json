@@ -199,6 +199,13 @@
         "digest": "sha256:ef45732f1877b9004289cb8e33bee73926c6a52cdfbac68acc1e9ae322f9cbec",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/auto-chat-0.5.0/auto-chat-0.5.0.zip"
+      },
+      {
+        "version": "0.5.1",
+        "released_at": "2026-12-09",
+        "digest": "sha256:625089df98fcad82de4168283153c355e1c38bb26803393b75cfef23de3cc493",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/auto-chat-0.5.1/auto-chat-0.5.1.zip"
       }
     ],
     "sticker-album": [
@@ -289,6 +296,13 @@
         "digest": "sha256:47f2f73b9ca44d0b9d444ad337571a951b03b18728d64a789b8dca88e0fb7684",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/mood-diary-0.1.2/mood-diary-0.1.2.zip"
+      },
+      {
+        "version": "0.1.3",
+        "released_at": "2026-12-09",
+        "digest": "sha256:2965db409018e773843321bcc32575a10c085504302f0546365ebf4d04057752",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/mood-diary-0.1.3/mood-diary-0.1.3.zip"
       }
     ],
     "memory-weekly": [
@@ -312,6 +326,13 @@
         "digest": "sha256:0364799df161439950dba06e5d1e51fa2fb266c55e8894c303e7359876600c54",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/memory-weekly-0.1.2/memory-weekly-0.1.2.zip"
+      },
+      {
+        "version": "0.1.3",
+        "released_at": "2026-12-09",
+        "digest": "sha256:0414e0fefef15ee5280fff74660a281b24890a6b7b52e083013ffcb43b774bf7",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/memory-weekly-0.1.3/memory-weekly-0.1.3.zip"
       }
     ],
     "qzone-composer": [
