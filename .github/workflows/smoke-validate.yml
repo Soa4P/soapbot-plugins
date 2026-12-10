@@ -26,11 +26,20 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      # 冒烟脚本本身是可执行代码，PR 里的那份是待审数据，不是执行者：PR 上改用
+      # base commit 的脚本，只把 PR 的 packages/ 当输入（S-SUP-19）。
+      - name: Fetch the base smoke scripts (PRs only)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .base
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -47,10 +56,30 @@ jobs:
           echo "PLUGINS=${changed%,}" >> "$GITHUB_ENV"
 
       - name: Smoke
-        run: python scripts/smoke_validate.py --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
+        run: |
+          smoke=scripts/smoke_validate.py
+          if [ -f .base/scripts/smoke_validate.py ]; then
+            echo "using the base commit's smoke script"
+            smoke=.base/scripts/smoke_validate.py
+          fi
+          python "$smoke" --packages-dir packages --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
 
       # 功能级冒烟：装载只证「能加载」；这一步证「装上了真能跑」——每包真驱动
       # 存储触碰型命令（隔离 worker + 加密存储）。无 PLAN 条目的包记 skip 不算
       # 失败；新增插件需在 scripts/func_smoke.py 的 PLAN 登记一行。
       - name: Functional smoke
-        run: python scripts/func_smoke.py --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
+        run: |
+          func=scripts/func_smoke.py
+          if [ -f .base/scripts/func_smoke.py ]; then
+            echo "using the base commit's functional smoke script"
+            func=.base/scripts/func_smoke.py
+          fi
+          # The base script on the very first PR that introduces --packages-dir does
+          # not know the flag yet; fall back to its default (base packages) and say so,
+          # rather than passing an unknown option and turning the job red.
+          if grep -q -- "--packages-dir" "$func"; then
+            python "$func" --packages-dir packages --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
+          else
+            echo "note: base func_smoke has no --packages-dir; running against the base packages"
+            python "$func" --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
+          fi

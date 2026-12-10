@@ -2,7 +2,9 @@
 
 soapbot 的社区插件索引。
 
-这个仓库**不托管插件代码**，只放索引文件。soapbot 拉取它是为了回答一个问题：某个已装插件有没有更新版本。它不下载、不安装、不批准任何东西。
+这个仓库同时放**索引文件**与 `packages/` 下的插件源码（源码用于构建 release 包）。
+soapbot 拉索引是为了回答"某个已装插件有没有更新版本"；索引本身不下载、不安装、不批准
+任何东西——安装时的 digest 校验、能力逐项批准与本地签名验证都在 soapbot 侧完成。
 
 ## 为什么索引不是信任源
 
@@ -24,12 +26,12 @@ soapbot 的社区插件索引。
 | 文件 | 内容 |
 | --- | --- |
 | `plugins.json` | 插件列表与版本号，soapbot 每次打开插件页会拉这个 |
-| `plugin_details.json` | 长描述、能力声明、README 路径 |
+| `plugin_details.json` | 长描述、能力声明、README 路径。**能力声明由 `packages/*/plugin.yaml` 生成**，`validate_index.py` 会校验两者一致（S-SUP-13） |
 | `plugin_versions.json` | 每个版本的发布日期、digest、最低宿主版本、下载地址 |
 | `index.sig.json` | 上述两个文件的分离签名（Ed25519，公钥在 soapbot 侧） |
 | `blocked_versions.json` | 禁止安装的版本与原因 |
 | `archived_plugins.json` | 停止维护的插件 |
-| `trusted_developers.json` | 作者显示提示，不改变任何安装门槛 |
+| `trusted_developers.json` | 作者显示提示；**soapbot 宿主目前不读取**，也不改变任何安装门槛。若将来消费，必须先给它签名机制 |
 
 **改了 `plugins.json` / `plugin_versions.json` 就必须重新签名**，否则 CI 的
 `signature` 任务会红（这是刻意的：签名只在"每次字节变化都重签"时才有意义）。维护者
@@ -41,7 +43,9 @@ soapbot 的社区插件索引。
 SOAPBOT_PLUGIN_INDEX_URL=https://raw.githubusercontent.com/Soa4P/soapbot-plugins/main/plugins.json
 ```
 
-不设这个变量时，插件页只显示已安装的插件——这是默认状态，不是故障。
+**默认已启用官方索引**：不设 `SOAPBOT_PLUGIN_INDEX_URL` 时，soapbot 每 15 分钟访问
+本仓的 `plugins.json`（可用上面的变量指向镜像）。要完全离线，把变量显式设为空串——
+那才会退化成"只显示已安装插件"。
 
 拉取有 5 秒超时、15 分钟缓存。索引不可达时插件页显示「无法发现」，已装插件照常工作。
 

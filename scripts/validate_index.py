@@ -46,6 +46,43 @@ def version_key(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split("."))
 
 
+def manifest_capabilities(name: str) -> list[str] | None:
+    """Read ``capabilities`` from ``packages/<name>/plugin.yaml`` without PyYAML.
+
+    This validator is deliberately stdlib-only (see the workflow comment), so it
+    parses the one block-shaped field it needs instead of adding a dependency. The
+    manifests in this repository use plain ``- item`` lists; anything more exotic is
+    left to the code/smoke jobs.
+    """
+    path = ROOT / "packages" / name / "plugin.yaml"
+    if not path.is_file():
+        return None
+    capabilities: list[str] = []
+    inside = False
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        # List items may be indented or flush-left (both are valid YAML, and these
+        # manifests use the flush-left form).
+        if stripped.startswith("- "):
+            if inside:
+                capabilities.append(stripped[2:].strip().strip("'\""))
+            continue
+        if inside:
+            break
+        if stripped.startswith("capabilities:"):
+            inline = stripped.partition(":")[2].strip()
+            if inline.startswith("[") and inline.endswith("]"):
+                return [
+                    item.strip().strip("'\"")
+                    for item in inline[1:-1].split(",")
+                    if item.strip()
+                ]
+            inside = True
+    return sorted(capabilities) if inside or capabilities else None
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -76,6 +113,23 @@ def main() -> int:
             problems.append(f"plugins.json: {name} is archived but still listed for install")
         if name not in details:
             problems.append(f"plugin_details.json: no entry for {name}")
+        else:
+            # Reviewer-facing metadata must not promise a different capability set
+            # than the package actually requests: the host trusts the manifest, so a
+            # stale details table is a reviewer being misled (S-SUP-13).
+            manifest_caps = manifest_capabilities(name)
+            detail_caps = details[name].get("capabilities")
+            if manifest_caps is not None:
+                if not isinstance(detail_caps, list):
+                    problems.append(
+                        f"plugin_details.json: {name} has no capabilities list"
+                    )
+                elif sorted(str(item) for item in detail_caps) != manifest_caps:
+                    problems.append(
+                        f"plugin_details.json: {name} capabilities drift from "
+                        f"plugin.yaml (details={sorted(map(str, detail_caps))}, "
+                        f"manifest={manifest_caps})"
+                    )
         if name not in versions:
             problems.append(f"plugin_versions.json: no versions for {name}")
             continue

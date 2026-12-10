@@ -8,8 +8,8 @@
       "capabilities": [
         "command",
         "cron",
-        "storage",
-        "send"
+        "send",
+        "storage"
       ],
       "requires": [],
       "readme": "packages/self-nudge/README.md"
@@ -19,10 +19,10 @@
       "description": "weather-set 配置省份与经纬度后，每小时向 nmc.cn findAlarm 与 open-meteo 两个公开端点发 GET（无凭据），新预警经 send 播报到配置会话；已播报标题存加密 storage 去重（上限 200）。/weather 即时查看，/weather-ack 标记已说。",
       "capabilities": [
         "command",
-        "http",
         "cron",
-        "storage",
-        "send"
+        "http",
+        "send",
+        "storage"
       ],
       "requires": [],
       "readme": "packages/weather-alert/README.md"
@@ -31,11 +31,11 @@
       "summary": "每天刷一轮 B 站，标题初筛 + 字幕原文加权判断。",
       "description": "bili-scroll-set 配置关注词后，cron 每天 21:00（作息窗口 20-24 点，whale 克制思想）拉热门列表，标题/简介关键词命中减标题党标记做初筛；0.2.0 对初筛前 6 条经宿主字幕面（WBI 签名）取字幕原文、关注词命中加权（c1overzz 同名仓库「判断基于字幕原文而非摘要」的确定性版，无字幕/失败降级标题分）；日报「### BV号 + 为什么值得」格式经 send 推到配置会话；已推荐 bvid 去重上限 500；撞 412 半小时退避。零写入立场：不点赞不评论不关注。",
       "capabilities": [
-        "command",
         "bilibili",
+        "command",
         "cron",
-        "storage",
-        "send"
+        "send",
+        "storage"
       ],
       "requires": [
         "宿主 >= 0.1.0 且启用 SOAPBOT_CHAT_TALK_ENABLED 之外的 bilibili 能力"
@@ -46,8 +46,8 @@
       "summary": "收视频语料、查八股。",
       "description": "fish-collect 收视频标题/简介（≤200 字/条，300 条上限，加密 storage）作风格样本；fish-check 用确定性规则（八股词表 + 模板形状正则）给草稿打分；fish-forget 需确认词。检查不是自动拦截——soapbot 插件的 message hook 只读不拦，接进回复管线是宿主侧后续工作。",
       "capabilities": [
-        "command",
         "bilibili",
+        "command",
         "storage"
       ],
       "requires": [],
@@ -58,10 +58,10 @@
       "description": "autochat-set 开启后，消息钩子按会话攒话题片段（前 120 字符，原文不落盘）与交互计数；cron 每 30 分钟挑一个温度达阈、过冷却（≥4 小时、每天 ≤2 条）的会话，先过本地掷骰（峰时命中线 60%/谷时 20%，连败补偿 +10 上限 +40，命中清零——零 token 的机械感抑制），用片段套固定模板开口经 send 投回原会话；开口用过的话题立即退役（问过即退，不机械追问）。/autochat-dry 与真发同源演练（不发送不推进计数）。温度公式确定性：log1p(近7天交互)/log1p(200) × 半衰 7 天的时间衰减。无模型调用。0.4.0 改编自 dsh-speak-up 与 private_companion。",
       "capabilities": [
         "command",
-        "message",
         "cron",
-        "storage",
-        "send"
+        "message",
+        "send",
+        "storage"
       ],
       "requires": [],
       "readme": "packages/auto-chat/README.md"
@@ -72,8 +72,10 @@
       "capabilities": [
         "command",
         "http",
+        "media_observe",
+        "send_media",
         "storage",
-        "send_media"
+        "tool"
       ],
       "requires": [
         "宿主需含 send_media 能力面（main 仓库 send-media 之后）"
@@ -96,10 +98,10 @@
       "description": "mood-on 开启后，消息钩子按会话记当日交互数与短片段（前 60 字符、≤5 条，原文不落盘）；每晚 21:50 cron 由当日条数确定性分档基调（≥15 开心 / 6-14 热闹 / 1-5 平静 / 0 想念），写入插件加密 storage 时间线（≤30 天）；基调极端（开心/想念）时主动一句（每日 ≤1 条，只发显式开启的会话）；第一次对话的周年当天主动一句（年份标记防重）。/mood 查看最近七天，/mood-forget 清空。改编自 dsh-feiyu-mood（模型判心情 + prompt 注入）：走 soapbot 自己的路——心情是事后日记，不进 prompt 权威（宿主温度管关系亲疏，这里管当日热闹程度），无模型调用。",
       "capabilities": [
         "command",
-        "message",
         "cron",
-        "storage",
-        "send"
+        "message",
+        "send",
+        "storage"
       ],
       "requires": [],
       "readme": "packages/mood-diary/README.md"
@@ -109,9 +111,9 @@
       "description": "消息钩子攒本周话题片段（前 100 字符、≤20 条、14 天过期，原文不落盘）；/memweek 用片段逐个走宿主 memory.recall（memory_read、每次调用重查能力、会话范围由宿主 caller 决定），按记忆 id 去重，最多 12 条，输出附「因 N 天前聊到 XX 想起」——时间感只来自钩子时间戳，召回结果无时间戳就不编造。无 cron 推送（跨会话召回无 caller 会被宿主拒绝），回顾由会话里的人主动触发。改编自 dsh-fish-memory：淡忘半衰期与事实键 latest-wins 登记为宿主记忆层设计输入。无模型调用、无网络出站。",
       "capabilities": [
         "command",
+        "memory_read",
         "message",
-        "storage",
-        "memory_read"
+        "storage"
       ],
       "requires": [],
       "readme": "packages/memory-weekly/README.md"
@@ -122,10 +124,10 @@
       "capabilities": [
         "command",
         "cron",
-        "storage",
         "http",
+        "qzone_write",
         "send",
-        "qzone_write"
+        "storage"
       ],
       "requires": [
         "宿主需配置 qzone（SOAPBOT_QZONE_VIA_PROTOCOL=true）并批准 qzone_write"
@@ -147,6 +149,8 @@
       "description": "tree-add 建技能（必须/推荐前置分层；前置引用必须已存在；加前置当场 DFS 拒环）；tree-done 点亮（必须前置未齐硬拒绝，推荐前置只提示）；tree-undo 取消点亮并连带撤下游依赖（保守合并的镜像）；tree 看全树（已点亮/可点亮/锁定）；tree-progress 统计；tree-export/tree-import 导出导入（已有点亮不被导入覆盖）。树与进度存插件加密 storage（最多 300 技能），不进宿主 kb。改编自 zeroa234/cs-math-skill-tree——点亮只来自用户自己声明，无自动认定。无模型调用、无网络、无 cron。 1.0.0 加复习提醒：cron 每天 09:30 从点亮最早的技能挑最多 3 条发提醒（reviewed 记录 7 天防重），send 只发开启提醒的会话。",
       "capabilities": [
         "command",
+        "cron",
+        "send",
         "storage"
       ],
       "requires": [],
@@ -167,9 +171,9 @@
       "summary": "B 站链接信息卡（被动）",
       "description": "群里有人贴 B 站链接时回一张确定性信息卡——标题、UP 主、时长、公开数据、原链。改编自 AstrBot 市场链接解析插件的机制，按本仓边界收窄：目标解析、限流与字段白名单全在宿主 bilibili.view surface 完成，插件只发目标只拿净化字段，无封面无播放地址；会话级 TTL 去重加每分钟上限，同一链接半小时只卡一次。无模型调用，失败静默（失败不是事件）。",
       "capabilities": [
+        "bilibili",
         "message",
         "send",
-        "bilibili",
         "storage"
       ],
       "requires": [],
