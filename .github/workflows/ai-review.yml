@@ -1,19 +1,38 @@
 name: ai-review
 
-# `pull_request_target` is the only trigger that gives a fork PR access to a secret, and
-# it is also the one that can hand that secret to attacker-controlled code. Two rules
-# follow, and neither is cosmetic:
+# Why `pull_request` and not `pull_request_target`
+# ------------------------------------------------
+# This job ran on `pull_request_target` for one reason: that event hands the workflow a
+# secret even for a fork PR, so a stranger's PR could be reviewed too. GitHub began
+# blocking that event in public repositories on 2026-12-02, and the only symptom is
+# `startup_failure` with **zero jobs** — no logs, no annotations, nothing in the API.
+# Measured on this repository before the switch:
 #
-#   1. checkout is pinned to the *base* commit, so the script that runs is the reviewed
-#      one rather than whatever the PR added;
+#   48535765228  pull_request_target  startup_failure  2026-12-10
+#   48535591023  pull_request_target  startup_failure  2026-12-10
+#   48342177166  pull_request_target  startup_failure  2026-12-09
+#
+# i.e. the review had silently stopped running for every PR, and index PRs were merging
+# with only the deterministic gates. Switching to `pull_request` restores it: forks get
+# no secrets at all (GitHub withholds them), so only PRs from this repository are
+# reviewed — the same population the fork rule below already excluded, now enforced by
+# the platform instead of by an `if`.
+#
+# The two rules below are not style preferences:
+#
+#   1. checkout is pinned to the *base* commit — the workflow and the script it runs are
+#      the reviewed ones, not whatever the PR added;
 #   2. the PR is read as text only (`gh pr diff`, `gh pr view --json files`). Nothing
 #      from the PR is installed or executed.
 #
 # Automatic merging is limited to changes that touch nothing but `plugin_details.json`
 # and no trust-bearing key (digest/download/versions). It is off by default: set the
 # repository variable `AI_REVIEW_MODE=enforce` to turn it on. Index changes stay manual.
+#
+# If a fork PR ever needs a review comment, the supported path is a scoped Actions event
+# policy for this workflow file, not a blanket re-enable of `pull_request_target`.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
@@ -37,12 +56,25 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
+          # This job reads the PR as text and never executes it, but the token still has
+          # no reason to sit in .git/config for the whole run.
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
 
+      # With `pull_request`, GitHub does not hand this job repository secrets for a fork
+      # PR at all. Without this step the model call would fail with an empty key and the
+      # PR would wear a red X that explains nothing. An annotation is the honest signal:
+      # "not reviewed", not "reviewed and failed".
+      - name: Fork PRs are not auto-reviewed
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::notice title=未自动审查::来自 fork 的 PR 不会自动审查（模型密钥不会下发给 fork）；请人工审查。"
+
       - name: Read the diff and file list as text
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
@@ -54,6 +86,7 @@ jobs:
           cat "$RUNNER_TEMP/files.txt"
 
       - name: Ask the model
+        if: github.event.pull_request.head.repo.full_name == github.repository
         id: review
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -66,13 +99,17 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: python scripts/ai_review.py
 
+      # Same-repo only: on a fork PR the token is read-only and there is no comment.md
+      # (the model step is skipped when secrets are withheld).
       - name: Comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
 
       - name: Label
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
@@ -94,14 +131,23 @@ jobs:
         # Two independent switches: the script must allow it, and the operator must have
         # set AI_REVIEW_MODE=enforce. `--auto` still waits for `index` and `code` to pass,
         # so the deterministic gates remain the last word.
-        if: steps.review.outputs.merge_allowed == 'true' && vars.AI_REVIEW_MODE == 'enforce'
+        #
+        # Note for the `pull_request` trigger: enabling auto-merge with the workflow token
+        # is a repository-settings-dependent operation (it needs write access that the
+        # read-only default does not grant). It is off unless `AI_REVIEW_MODE=enforce` is
+        # set, and the failure is explicit rather than swallowed.
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.review.outputs.merge_allowed == 'true' && vars.AI_REVIEW_MODE == 'enforce'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash
 
       - name: Report why auto-merge was not enabled
-        if: steps.review.outputs.merge_allowed != 'true'
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.review.outputs.merge_allowed != 'true'
         env:
           REASON: ${{ steps.review.outputs.merge_reason }}
         run: |
