@@ -2,10 +2,10 @@
   "algorithm": "ed25519",
   "covers": {
     "archived_plugins.json": "sha256:3e9f5fdc9513791c3912e6ccd205e8de10c5a13ac5d6ccfd0a7b1f8e87251160",
-    "plugin_versions.json": "sha256:e618dcae79f5092c08fb3e4e8e4663dd5f5fa18ad3b1a0b0c9d50c106819f996",
-    "plugins.json": "sha256:745b50fb501267065b372c26d0eb3a1da034d90a58b5b161755ef7d075a610b9"
+    "plugin_versions.json": "sha256:5b87495a721ce1d738b0093a37aebc970ff89fd3d5a00797db450c2796f16d3f",
+    "plugins.json": "sha256:ec5a4077a0a946bc9e85d8a3f4ebb9cf19033410badf5f28fa284b4fb9d87c60"
   },
   "key_id": "c74ba4090e4ea9ca",
-  "signature": "Ld6rye808SC5RXPcEH0d1J//qqlUV5pCrL6ae+UxWd1k1qWKIed+PYX/GiQ+Y3SL/E6DjG6Kvd8jWvEzZKSnBQ==",
+  "signature": "SgDUenBsHgTU+DNerPcgmyec5PQs5st3jBiSs4LS6+05bOmsv+CwxvYtWvttisgoxdABYkGJn86VIUpPn4nTDw==",
   "version": 1
 }

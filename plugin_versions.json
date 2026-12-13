@@ -60,6 +60,13 @@
         "digest": "sha256:ebfe9ec58c0e9094041f4171583dc340f3b828186e77dc8534e78b2cc4f5c154",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.0/weather-alert-0.2.0.zip"
+      },
+      {
+        "version": "0.2.1",
+        "released_at": "2026-12-13",
+        "digest": "sha256:01216ac12c3498fcb00ab4b2011c0ffe08ba8fda572d3d394ce1aa1d33e7a725",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.1/weather-alert-0.2.1.zip"
       }
     ],
     "bili-scroll": [
@@ -250,6 +257,13 @@
         "digest": "sha256:b94deff0be3a6fc27d399cc14c8341834410e9718334633657939ae95baf61fe",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/sticker-album-2.0.0/sticker-album-2.0.0.zip"
+      },
+      {
+        "version": "2.0.1",
+        "released_at": "2026-12-13",
+        "digest": "sha256:e3afb7cd47957c7fc9381e5645b7fe24e960badd2fdc71e33ee85aa5206e5653",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/sticker-album-2.0.1/sticker-album-2.0.1.zip"
       }
     ],
     "meme-wiki": [
@@ -273,6 +287,13 @@
         "digest": "sha256:d36379278af36d74eacabfd455d912c66e581983fb9675ecc62d4d53d4eb52c4",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/meme-wiki-0.1.2/meme-wiki-0.1.2.zip"
+      },
+      {
+        "version": "0.1.3",
+        "released_at": "2026-12-13",
+        "digest": "sha256:ec7e4b21effbb7ae2cd05d97eca277e5501cfcf8e7128758377808c625ffd3ff",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/meme-wiki-0.1.3/meme-wiki-0.1.3.zip"
       }
     ],
     "mood-diary": [

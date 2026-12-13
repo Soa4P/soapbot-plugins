@@ -19,12 +19,13 @@
     },
     {
       "name": "weather-alert",
-      "latest": "0.2.0",
+      "latest": "0.2.1",
       "versions": [
         "0.1.0",
         "0.1.1",
         "0.1.2",
-        "0.2.0"
+        "0.2.0",
+        "0.2.1"
       ],
       "summary": "中央气象台预警按配置省抓取，新预警播报到配置会话。改编自 not-zai/weather-watch。",
       "author": "Soa4P",
@@ -83,14 +84,15 @@
     },
     {
       "name": "sticker-album",
-      "latest": "2.0.0",
+      "latest": "2.0.1",
       "versions": [
         "0.1.0",
         "0.1.1",
         "0.2.0",
         "1.0.0",
         "1.0.1",
-        "2.0.0"
+        "2.0.0",
+        "2.0.1"
       ],
       "summary": "机器人自己的表情包相册：存/按标签找/发出去（需 send_media 能力）。",
       "author": "Soa4P",
@@ -99,11 +101,12 @@
     },
     {
       "name": "meme-wiki",
-      "latest": "0.1.2",
+      "latest": "0.1.3",
       "versions": [
         "0.1.0",
         "0.1.1",
-        "0.1.2"
+        "0.1.2",
+        "0.1.3"
       ],
       "summary": "网络梗词典：查梗、自建词条、同步 cnmeme.wiki 词库。改编自 dsh-memewiki。",
       "author": "Soa4P",
