@@ -41,6 +41,16 @@
       "version": "0.1.0",
       "reason": "manifest description contains forbidden token '/' — the host refuses to load it; fixed in 0.1.1",
       "name": "sticker-album"
+    },
+    {
+      "version": "0.2.3",
+      "reason": "manifest description contains forbidden token '/' — the host refuses to load it; fixed in 0.2.4",
+      "name": "weather-alert"
+    },
+    {
+      "version": "0.2.4",
+      "reason": "isolated worker load fails with AttributeError from dataclass annotation resolution; fixed in 0.2.5",
+      "name": "weather-alert"
     }
   ]
 }
