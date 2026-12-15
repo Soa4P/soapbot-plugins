@@ -94,12 +94,32 @@ PEAK_START_HOURS = (9, 14)
 PEAK_END_HOURS = (12, 18)
 
 
-def _warmth(count: int, last_seen: float) -> float:
+def _as_int(value, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_float(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _business_day(now_local: dt.datetime) -> str:
+    """统一业务日期：本地时区日历日（YYYY-MM-DD）。"""
+    return now_local.date().isoformat()
+
+
+def _warmth(count: int, last_seen: float, *, now_ts: float | None = None) -> float:
     """近 7 天交互的对数归一 × 最近交互衰减（7 天半衰）。"""
     if count <= 0 or last_seen <= 0:
         return 0.0
     base = math.log1p(min(count, 200)) / math.log1p(200)
-    age_days = max(0.0, (time.time() - last_seen) / 86400)
+    current = time.time() if now_ts is None else now_ts
+    age_days = max(0.0, (current - last_seen) / 86400)
     decay = 0.5 ** (age_days / 7)
     return round(min(1.0, base * decay), 3)
 
@@ -111,16 +131,88 @@ def _is_peak(now_local: dt.datetime) -> bool:
     return any(start <= now_local.hour < end for start, end in zip(PEAK_START_HOURS, PEAK_END_HOURS))
 
 
-def _hit_line(now_local: dt.datetime, last_interaction: float, streak: int) -> int:
+def _hit_line(
+    now_local: dt.datetime,
+    last_interaction: float,
+    streak: int,
+    *,
+    now_ts: float | None = None,
+) -> int:
     """命中线（0-100）。掷出 random() * 100 低于它就开口。"""
     line = PEAK_HIT_LINE if _is_peak(now_local) else VALLEY_HIT_LINE
-    since = time.time() - last_interaction if last_interaction > 0 else None
+    current = time.time() if now_ts is None else now_ts
+    since = current - last_interaction if last_interaction > 0 else None
     if since is not None and since < FRESH_SECONDS:
         line = int(line * FRESH_FACTOR)
     elif since is None or since > COLD_SECONDS:
         line = int(line * COLD_FACTOR)
     line += min(STREAK_CAP, max(0, streak) * STREAK_BOOST)
     return max(0, min(100, line))
+
+
+def _spoke_day_state(entry: dict, now_local: dt.datetime) -> tuple[str, int]:
+    """当日已主动发言次数（只读，不迁移写回）。
+
+    新数据按 ``spoke_day`` 切日；旧数据没有发送日期时，从 ``last_spoke``
+    推导其日期：若就是今天，保留当日额度；否则归零。这样跨午夜不会因为
+    日期翻页顺带绕过 4 小时最小间隔（间隔看 ``last_spoke``，与日期无关）。
+    """
+    today = _business_day(now_local)
+    if entry.get("spoke_day") == today:
+        return today, max(0, _as_int(entry.get("day_count_spoke", 0)))
+    if not entry.get("spoke_day"):
+        last_spoke = _as_float(entry.get("last_spoke", 0))
+        if last_spoke > 0:
+            try:
+                derived = dt.datetime.fromtimestamp(last_spoke).date().isoformat()
+            except (OverflowError, OSError, ValueError):
+                derived = ""
+            if derived == today:
+                return today, max(0, _as_int(entry.get("day_count_spoke", 0)))
+    return today, 0
+
+
+def _decide_auto_chat(
+    *,
+    conf: object,
+    entry: dict,
+    pieces: list[str],
+    now_local: dt.datetime,
+    now_ts: float,
+    roll: int,
+) -> tuple[bool, str, float, int, bool]:
+    """正式 tick 与 /autochat-dry 共用的只读判定。
+
+    返回 ``(allowed, reason, warmth, hit_line, is_peak)``；拒绝时 ``reason``
+    是第一个阻止原因。不写存储、不改计数、不消耗连败补偿。
+    """
+    peak = _is_peak(now_local)
+    warmth = _warmth(_as_int(entry.get("count", 0)), _as_float(entry.get("last", 0)), now_ts=now_ts)
+    line = _hit_line(
+        now_local,
+        _as_float(entry.get("last", 0)),
+        _as_int(entry.get("streak", 0)),
+        now_ts=now_ts,
+    )
+    if not isinstance(conf, dict):
+        return False, "未开启", warmth, line, peak
+    threshold = _as_float(conf.get("threshold", WARMTH_FLOOR), WARMTH_FLOOR)
+    if warmth < threshold:
+        return False, "温度未达阈值", warmth, line, peak
+    quiet = now_local.hour >= QUIET_START_HOUR or now_local.hour < QUIET_END_HOUR
+    if quiet and warmth < DEEP_NIGHT_WARMTH:
+        return False, "深夜安静时段", warmth, line, peak
+    _today, spoke_count = _spoke_day_state(entry, now_local)
+    if spoke_count >= DAILY_CAP:
+        return False, "今日主动发言额度已用完", warmth, line, peak
+    last_spoke = _as_float(entry.get("last_spoke", 0))
+    if now_ts - last_spoke < MIN_GAP_SECONDS:
+        return False, "距上次主动发言不足 4 小时", warmth, line, peak
+    if not pieces:
+        return False, "没有可用话题", warmth, line, peak
+    if roll >= line:
+        return False, "掷骰未命中", warmth, line, peak
+    return True, "", warmth, line, peak
 
 
 class AutoChatPlugin(Plugin):
@@ -134,12 +226,20 @@ class AutoChatPlugin(Plugin):
             session = caller.session_key
             warmth = await sget(ctx, WARMTH_KEY) or {}
             entry = warmth.get(session) or {"count": 0, "last": 0.0}
-            if time.time() - entry.get("day_start", 0) > 86400:
+            now_local = dt.datetime.now()
+            now_ts = time.time()
+            today = _business_day(now_local)
+            if entry.get("day_count_day") != today:
                 entry["day_count"] = 0
-                entry["day_start"] = time.time()
-            entry["count"] = int(entry.get("count", 0)) + 1
-            entry["last"] = time.time()
-            entry["day_count"] = int(entry.get("day_count", 0)) + 1
+                entry["day_count_day"] = today
+                entry["day_start"] = now_ts
+            spoke_day, spoke_count = _spoke_day_state(entry, now_local)
+            if entry.get("spoke_day") != spoke_day or _as_int(entry.get("day_count_spoke", 0)) != spoke_count:
+                entry["spoke_day"] = spoke_day
+                entry["day_count_spoke"] = spoke_count
+            entry["count"] = _as_int(entry.get("count", 0)) + 1
+            entry["last"] = now_ts
+            entry["day_count"] = _as_int(entry.get("day_count", 0)) + 1
             warmth[session] = entry
             await sset(ctx, WARMTH_KEY, warmth)
 
@@ -192,17 +292,22 @@ class AutoChatPlugin(Plugin):
             session = caller.session_key
             warmth = await sget(ctx, WARMTH_KEY) or {}
             entry = warmth.get(session) or {}
-            w = _warmth(int(entry.get("count", 0)), float(entry.get("last", 0)))
-            conf = ((await sget(ctx, CFG_KEY)) or {}).get(session)
-            enabled = conf is not None
+            if not isinstance(entry, dict):
+                entry = {}
+            cfg = await sget(ctx, CFG_KEY) or {}
+            conf = cfg.get(session) if isinstance(cfg, dict) else None
+            enabled = isinstance(conf, dict)
+            pieces_raw = ((await sget(ctx, SNIPPETS_KEY)) or {}).get(session) or []
+            pieces = [p for p in pieces_raw if isinstance(p, str)]
             now_local = dt.datetime.now()
-            line = _hit_line(now_local, float(entry.get("last", 0)), int(entry.get("streak", 0)))
+            now_ts = time.time()
             roll = random.randint(0, 99)
-            pieces = [p for p in (((await sget(ctx, SNIPPETS_KEY)) or {}).get(session) or [])
-                      if isinstance(p, str)]
-            verdict = "会开口" if (enabled and w >= float((conf or {}).get("threshold", WARMTH_FLOOR))
-                                   and roll < line and pieces) else "不会开口"
-            peak = "峰时" if _is_peak(now_local) else "谷时"
+            allowed, reason, w, line, peak_flag = _decide_auto_chat(
+                conf=conf, entry=entry, pieces=pieces,
+                now_local=now_local, now_ts=now_ts, roll=roll,
+            )
+            peak = "峰时" if peak_flag else "谷时"
+            verdict = "会开口" if allowed else f"不会开口（{reason}）"
             return (
                 f"演练（不发送、不改计数）：{peak} 命中线 {line}%，掷出 {roll}，"
                 f"温度 {w:.2f}，话题片段 {len(pieces)} 条，开关{'已开' if enabled else '未开'}"
@@ -216,32 +321,25 @@ class AutoChatPlugin(Plugin):
             snippets = await sget(ctx, SNIPPETS_KEY) or {}
             now = time.time()
             now_local = dt.datetime.now()
-            quiet = now_local.hour >= QUIET_START_HOUR or now_local.hour < QUIET_END_HOUR
             morning = QUIET_END_HOUR <= now_local.hour < 9
             for session, conf in cfg.items():
                 if not isinstance(conf, dict):
                     continue
                 entry = warmth.get(session) or {}
-                w = _warmth(int(entry.get("count", 0)), float(entry.get("last", 0)))
-                if w < float(conf.get("threshold", WARMTH_FLOOR)):
-                    continue
-                if quiet and w < DEEP_NIGHT_WARMTH:
-                    continue  # 深夜不打扰；温度极高也只允许轻声模板
-                last_spoke = float(entry.get("last_spoke", 0))
-                if now - last_spoke < MIN_GAP_SECONDS:
-                    continue
-                if int(entry.get("day_count_spoke", 0)) >= DAILY_CAP:
-                    continue
+                if not isinstance(entry, dict):
+                    entry = {}
                 pieces = [p for p in (snippets.get(session) or []) if isinstance(p, str)]
-                if not pieces:
-                    continue
                 # 掷骰判定：本地随机，零 token。连败补偿在命中线里。
-                line = _hit_line(now_local, float(entry.get("last", 0)), int(entry.get("streak", 0)))
                 roll = random.randint(0, 99)
-                if roll >= line:
-                    entry["streak"] = int(entry.get("streak", 0)) + 1
-                    warmth[session] = entry
-                    await sset(ctx, WARMTH_KEY, warmth)
+                allowed, reason, _w, _line, _peak = _decide_auto_chat(
+                    conf=conf, entry=entry, pieces=pieces,
+                    now_local=now_local, now_ts=now, roll=roll,
+                )
+                if not allowed:
+                    if reason == "掷骰未命中":
+                        entry["streak"] = _as_int(entry.get("streak", 0)) + 1
+                        warmth[session] = entry
+                        await sset(ctx, WARMTH_KEY, warmth)
                     continue
                 entry["streak"] = 0
                 topic = pieces[-1]
@@ -255,8 +353,10 @@ class AutoChatPlugin(Plugin):
                 # 话题问过即退：同一句话头不被追问第二次（见模块 docstring 第 5 条）。
                 snippets[session] = [p for p in pieces if p != topic]
                 await sset(ctx, SNIPPETS_KEY, snippets)
+                spoke_day, spoke_count = _spoke_day_state(entry, now_local)
+                entry["spoke_day"] = spoke_day
+                entry["day_count_spoke"] = spoke_count + 1
                 entry["last_spoke"] = now
-                entry["day_count_spoke"] = int(entry.get("day_count_spoke", 0)) + 1
                 warmth[session] = entry
                 await sset(ctx, WARMTH_KEY, warmth)
                 return  # 每轮只挑一个会话

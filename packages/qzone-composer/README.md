@@ -50,3 +50,14 @@ QQ 空间。0.1.3 之前它们默认 MEMBER——任何群成员都能 `/qzc-dra
 
 无模型调用（dsh-qzone 的「按人设写一句话」需要模型面——起草模板是固定句式，
 更自然的文案走人格卡演进）。
+
+## 0.2.2 修复
+
+- 修复 `setup` 内部草稿函数的无用 `self` 参数：此前 `/qzc-draft-now` 与每天
+  10:00 的定时回调都会以 `TypeError: missing 1 required positional argument`
+  结束（真实隔离 worker 同样复现）；现在手动、定时和隔离 worker 三条路径共用
+  同一个调用签名。
+- 已有待确认草稿不会被覆盖或替换；RSS 源不可用或被脱敏全部拦下时返回明确的
+  「没有可用素材」状态，不消耗每日额度。
+- 人工确认仍是独立操作：只有 `/qzc-confirm` 会调用 `qzone_write(confirm=true)`。
+

@@ -132,6 +132,13 @@
         "digest": "sha256:ebc1e7c3001861faa8398b9870ac83886f99a970b2d8d385137ddc555ed36eeb",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/bili-scroll-0.2.2/bili-scroll-0.2.2.zip"
+      },
+      {
+        "version": "0.2.3",
+        "released_at": "2026-12-15",
+        "digest": "sha256:6164b49e538a94622fcde74989ef95d64810476169440232192afc0a56d3ce81",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/bili-scroll-0.2.3/bili-scroll-0.2.3.zip"
       }
     ],
     "fishtalk-lite": [
@@ -241,6 +248,13 @@
         "digest": "sha256:625089df98fcad82de4168283153c355e1c38bb26803393b75cfef23de3cc493",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/auto-chat-0.5.1/auto-chat-0.5.1.zip"
+      },
+      {
+        "version": "0.5.2",
+        "released_at": "2026-12-15",
+        "digest": "sha256:af4c889284cccee58591b46e39f7a69f2dada2b604c2362f94a951ef4e1a097b",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/auto-chat-0.5.2/auto-chat-0.5.2.zip"
       }
     ],
     "sticker-album": [
@@ -352,6 +366,13 @@
         "digest": "sha256:2965db409018e773843321bcc32575a10c085504302f0546365ebf4d04057752",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/mood-diary-0.1.3/mood-diary-0.1.3.zip"
+      },
+      {
+        "version": "0.1.4",
+        "released_at": "2026-12-15",
+        "digest": "sha256:3eae9b0a7e7525439d2a556a54e9f31b48161da7356f73d8a2ed3d00b802f344",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/mood-diary-0.1.4/mood-diary-0.1.4.zip"
       }
     ],
     "memory-weekly": [
@@ -426,6 +447,13 @@
         "digest": "sha256:5ae27ba079c361bdc355b9138794678b69583468b96e0c38f8623931a9221af8",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/qzone-composer-0.2.1/qzone-composer-0.2.1.zip"
+      },
+      {
+        "version": "0.2.2",
+        "released_at": "2026-12-15",
+        "digest": "sha256:18a18d513f6575935ee79a9a0cc5a726f8bab56f49a3ad53f61996bc12f13794",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/qzone-composer-0.2.2/qzone-composer-0.2.2.zip"
       }
     ],
     "novel-desk": [
