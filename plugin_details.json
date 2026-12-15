@@ -16,7 +16,7 @@
     },
     "weather-alert": {
       "summary": "中央气象台预警队列。",
-      "description": "weather-set 配置省份与经纬度后，每小时向 nmc.cn findAlarm 与 open-meteo 两个公开端点发 GET（无凭据），新预警经 send 播报到配置会话；已播报标题存加密 storage 去重（上限 200）。/weather 即时查看，/weather-ack 标记已说。",
+      "description": "weather-set 配置省份与经纬度（有限数值，纬度 ±90、经度 ±180，0 有效）后，每小时向 nmc.cn findAlarm 与 open-meteo 两个公开端点发 GET（无凭据），新预警经 send 播报到配置会话；/weather 与 /weather-pending 只读不标记，成功播报或管理员 /weather-ack 后按目标会话+地区+预警 ID 去重（上限 200）；/weather-clear 清空。",
       "capabilities": [
         "command",
         "cron",
@@ -146,7 +146,7 @@
     },
     "skill-tree": {
       "summary": "学习追踪技能树：前置锁定、复习提醒。",
-      "description": "tree-add 建技能（必须/推荐前置分层；前置引用必须已存在；加前置当场 DFS 拒环）；tree-done 点亮（必须前置未齐硬拒绝，推荐前置只提示）；tree-undo 取消点亮并连带撤下游依赖（保守合并的镜像）；tree 看全树（已点亮/可点亮/锁定）；tree-progress 统计；tree-export/tree-import 导出导入（已有点亮不被导入覆盖）。树与进度存插件加密 storage（最多 300 技能），不进宿主 kb。改编自 zeroa234/cs-math-skill-tree——点亮只来自用户自己声明，无自动认定。无模型调用、无网络、无 cron。 1.0.0 加复习提醒：cron 每天 09:30 从点亮最早的技能挑最多 3 条发提醒（reviewed 记录 7 天防重），send 只发开启提醒的会话。",
+      "description": "tree-add 建技能（必须/推荐前置分层；前置引用必须已存在；加前置当场 DFS 拒环）；tree-done 点亮（必须前置未齐硬拒绝，推荐前置只提示）；tree-undo 取消点亮并连带撤下游依赖（保守合并的镜像）；tree 看全树（已点亮/可点亮/锁定）；tree-progress 统计；tree-export/tree-import 导出导入（已有点亮不被导入覆盖）。树与进度存插件加密 storage（最多 300 技能），不进宿主 kb。改编自 zeroa234/cs-math-skill-tree——点亮只来自用户自己声明，无自动认定。无模型调用、无网络出站。复习提醒：cron 每天 09:30，首次为点亮满 days 天、之后按上次成功提醒加 days 计算，每次最多 3 条并按到期时间轮换；发送成功才写 reviewed，失败保留待发按指数退避（1h 起，上限 24h）重试；send 只发开启提醒的会话。",
       "capabilities": [
         "command",
         "cron",

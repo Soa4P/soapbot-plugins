@@ -38,8 +38,12 @@ async def sset(ctx: PluginContext, key: str, value) -> None:
 
 
 TREE_KEY = "tree"        # {"skills": {id: {...}}, "done": {id: {"ts"}}}
-REVIEW_KEY = "review"     # {"session": ..., "days": 7, "reviewed": {id: ts}}
-REVIEW_REPEAT_DAYS = 7
+REVIEW_KEY = "review"     # {"session": ..., "days": 7, "reviewed": {id: ts}, "retries": {...}}
+#: First reminder is due at ``点亮时间 + days``; later reminders at
+#: ``上次成功发送时间 + days``. Failed sends keep the skill pending and use
+#: exponential backoff (1h, 2h, … capped at 24h) before the next attempt.
+REVIEW_RETRY_BASE_SECONDS = 3600
+REVIEW_RETRY_MAX_SECONDS = 86400
 MAX_SKILLS = 300
 
 
@@ -222,7 +226,10 @@ class SkillTreePlugin(Plugin):
             review["session"] = caller.session_key
             review["days"] = days
             await sset(ctx, REVIEW_KEY, review)
-            return f"复习提醒已开启（每 {days} 天）。会从点亮最早的技能开始提醒。"
+            return (
+                f"复习提醒已开启（每 {days} 天）。点亮满 {days} 天后开始提醒，"
+                f"之后按上次成功提醒时间每 {days} 天重复。"
+            )
 
         @ctx.command("tree-review-off", description="关闭复习提醒", usage="/tree-review-off")
         async def review_off(caller: CallerContext, args: list[str]) -> str:
@@ -239,33 +246,93 @@ class SkillTreePlugin(Plugin):
                 return
             tree = await sget(ctx, TREE_KEY) or {}
             done = tree.get("done", {})
-            reviewed = review.get("reviewed", {})
-            import time as _t
+            if not isinstance(done, dict):
+                done = {}
+            try:
+                days = max(1, min(int(review.get("days", 7)), 90))
+            except (TypeError, ValueError):
+                days = 7
+            period = days * 86400
+            review_raw = review.get("reviewed", {})
+            reviewed = dict(review_raw) if isinstance(review_raw, dict) else {}
+            retries_raw = review.get("retries", {})
+            retries = dict(retries_raw) if isinstance(retries_raw, dict) else {}
 
-            now = _t.time()
-            repeat_cutoff = now - REVIEW_REPEAT_DAYS * 86400
-            candidates = [
-                (sid, meta.get("name", sid), done[sid].get("ts", 0))
-                for sid, meta in sorted(tree.get("skills", {}).items())
-                if sid in done and reviewed.get(sid, 0) < done[sid].get("ts", 0) - 86400
-            ]
-            candidates.sort(key=lambda pair: pair[2])  # 点亮最早优先
-            picks = [c for c in candidates if c[2] <= now - 86400][:3]
+            now = time.time()
+            candidates: list[tuple[float, float, str, str]] = []
+            for sid, meta in sorted(tree.get("skills", {}).items()):
+                if sid not in done:
+                    continue
+                entry = done.get(sid)
+                if not isinstance(entry, dict):
+                    continue
+                try:
+                    done_ts = float(entry.get("ts", 0) or 0)
+                except (TypeError, ValueError):
+                    done_ts = 0.0
+                try:
+                    last = float(reviewed.get(sid, 0) or 0)
+                except (TypeError, ValueError):
+                    last = 0.0
+                if last <= 0:
+                    last = done_ts
+                base = max(done_ts, last)
+                due_at = base + period
+                if due_at > now:
+                    continue
+                retry = retries.get(sid)
+                if isinstance(retry, dict):
+                    try:
+                        retry_at = float(retry.get("retry_at", 0) or 0)
+                    except (TypeError, ValueError):
+                        retry_at = 0.0
+                    if now < retry_at:
+                        continue
+                candidates.append((due_at, done_ts, sid, str(meta.get("name", sid))))
+            # Earliest due first: reviewed skills move to the back of the queue,
+            # so a >3 backlog rotates through the tree instead of starving.
+            candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+            picks = candidates[:3]
             if not picks:
                 return
-            lines = [f"「{name}」（点亮于 {_t.strftime('%m-%d', _t.localtime(ts))}）"
-                     for _sid, name, ts in picks]
-            for sid, _name, _ts in picks:
-                reviewed[sid] = now
-            review["reviewed"] = reviewed
-            await sset(ctx, REVIEW_KEY, review)
+            lines = [
+                f"「{name}」（点亮于 {time.strftime('%m-%d', time.localtime(done_ts))}）"
+                for _due_at, done_ts, _sid, name in picks
+            ]
             try:
                 await ctx.send(
                     "复习提醒——这些你点亮得最早，还记得吗？\n" + "\n".join(lines),
                     session_key=session,
                 )
             except (PermissionError, RuntimeError, ValueError):
-                pass  # 发送失败：reviewed 已记，7 天后自然重提
+                # 发送失败不写 reviewed；保留待发并按指数退避重试。
+                for _due_at, _done_ts, sid, _name in picks:
+                    prev = retries.get(sid)
+                    failures = 0
+                    if isinstance(prev, dict):
+                        try:
+                            failures = int(prev.get("failures", 0) or 0)
+                        except (TypeError, ValueError):
+                            failures = 0
+                    failures += 1
+                    backoff = min(
+                        REVIEW_RETRY_BASE_SECONDS * (2 ** (failures - 1)),
+                        REVIEW_RETRY_MAX_SECONDS,
+                    )
+                    retries[sid] = {
+                        "failures": failures,
+                        "retry_at": now + backoff,
+                    }
+                review["reviewed"] = reviewed
+                review["retries"] = retries
+                await sset(ctx, REVIEW_KEY, review)
+                return
+            for _due_at, _done_ts, sid, _name in picks:
+                reviewed[sid] = now
+                retries.pop(sid, None)
+            review["reviewed"] = reviewed
+            review["retries"] = retries
+            await sset(ctx, REVIEW_KEY, review)
 
         @ctx.command("tree-reset", description="清空整棵树（必须确认）", usage="/tree-reset 确认")
         async def tree_reset(caller: CallerContext, args: list[str]) -> str:

@@ -19,13 +19,14 @@
     },
     {
       "name": "weather-alert",
-      "latest": "0.2.1",
+      "latest": "0.2.2",
       "versions": [
         "0.1.0",
         "0.1.1",
         "0.1.2",
         "0.2.0",
-        "0.2.1"
+        "0.2.1",
+        "0.2.2"
       ],
       "summary": "中央气象台预警按配置省抓取，新预警播报到配置会话。改编自 not-zai/weather-watch。",
       "author": "Soa4P",
@@ -129,12 +130,13 @@
     },
     {
       "name": "memory-weekly",
-      "latest": "0.1.3",
+      "latest": "0.1.4",
       "versions": [
         "0.1.0",
         "0.1.1",
         "0.1.2",
-        "0.1.3"
+        "0.1.3",
+        "0.1.4"
       ],
       "summary": "记忆回顾：/memweek 用本周话题逐个召回宿主记忆，按 id 去重整理成「这周还记得的事」。改编自 dsh-fish-memory。",
       "author": "Soa4P",
@@ -171,12 +173,13 @@
     },
     {
       "name": "skill-tree",
-      "latest": "1.0.2",
+      "latest": "1.0.3",
       "versions": [
         "0.1.0",
         "1.0.0",
         "1.0.1",
-        "1.0.2"
+        "1.0.2",
+        "1.0.3"
       ],
       "summary": "学习追踪技能树：前置锁定、点亮即声明、复习提醒（cron+send）。改编自 cs-math-skill-tree。",
       "author": "Soa4P",
