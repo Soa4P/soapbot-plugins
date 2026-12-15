@@ -16,7 +16,7 @@
     },
     "weather-alert": {
       "summary": "中央气象台预警队列。",
-      "description": "weather-set 配置省份与经纬度（有限数值，纬度 ±90、经度 ±180，0 有效）后，每小时向 nmc.cn findAlarm 与 open-meteo 两个公开端点发 GET（无凭据），新预警经 send 播报到配置会话；/weather 与 /weather-pending 只读不标记，成功播报或管理员 /weather-ack 后按目标会话+地区+预警 ID 去重（上限 200）；/weather-clear 清空。",
+      "description": "weather-set 配置省份与经纬度（有限数值，纬度 ±90、经度 ±180，0 有效）后，每小时向 nmc.cn findAlarm 与 open-meteo 两个公开端点发 GET（无凭据），新预警经 send 播报到配置会话；/weather 与 /weather-pending 只读不标记，成功播报或管理员 /weather-ack 后按目标会话+地区+预警 ID 保存活跃送达状态（历史缓存上限 200）；cron 每轮最多发送 20 条并跨轮推进，接口、格式、发送失败保留上轮状态；/weather-clear 清空。",
       "capabilities": [
         "command",
         "cron",

@@ -15,7 +15,7 @@ Capability mapping:
 
 * ``http``    — the two endpoints above only; the sandbox pins destination hosts
   via the host's http allow-list configuration and forbids redirects;
-* ``storage`` — dedup keys of already-delivered/acknowledged warnings (capped);
+* ``storage`` — active warning state + historical delivered keys (capped);
 * ``cron``    — hourly fetch (the original daemon's tick);
 * ``send``    — deliver *new* warnings to the configuring session only;
 * ``command`` — /weather (now), /weather-pending, /weather-ack, /weather-clear.
@@ -25,14 +25,16 @@ Capability mapping:
 cron 直接跳过——不猜默认地点。
 
 查询命令（/weather、/weather-pending）只读；只有 cron 成功投递或管理员
-/weather-ack 确认后才写入去重记录。去重键按「目标会话 + 地区 + 预警 ID」组合，
-查看不会把预警从配置会话的待播队列里吞掉。
+/weather-ack 确认后才写入送达状态。当前仍然有效的预警状态按「目标会话 + 地区 + 预警 ID」
+保存在 active_alerts，失效后已送达的键才进入有界的 spoken_titles 历史缓存；这样
+一次返回超过 20 条时后续轮次还能继续推进，也不会因历史缓存淘汰而重发仍在生效的预警。
 """
 
 from __future__ import annotations
 
 import inspect
 import json
+import logging
 import math
 import time
 from typing import Any
@@ -40,6 +42,8 @@ from typing import Any
 from soapbot.plugins.base import Plugin
 from soapbot.plugins.context import CallerContext, PluginContext
 from soapbot.security.principal import Role
+
+logger = logging.getLogger(__name__)
 
 
 async def sget(ctx: PluginContext, key: str, default=None):
@@ -58,7 +62,10 @@ async def sset(ctx: PluginContext, key: str, value) -> None:
 
 CFG_KEY = "config"
 SPOKEN_KEY = "spoken_titles"
+ACTIVE_KEY = "active_alerts"
 MAX_SPOKEN = 200
+MAX_ACTIVE = 2000
+MAX_BATCH = 20
 UA = "soapbot-weather-alert/0.1 (+https://github.com/Soa4P/soapbot-plugins)"
 
 NMC_URL = "https://www.nmc.cn/rest/findAlarm"
@@ -110,6 +117,132 @@ def _alert_identity(alert: dict) -> tuple[str, str]:
     return alert_id, title[:200]
 
 
+class AlertFetch:
+    """Result of one NMC fetch; plain class so isolated worker import is safe."""
+
+    __slots__ = ("alerts", "error")
+
+    def __init__(self, alerts: list[dict[str, Any]] | None = None, error: str = "") -> None:
+        self.alerts = alerts if alerts is not None else []
+        self.error = error
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+def _warn(ctx: PluginContext | None, message: str) -> None:
+    """Record a diagnostic on both module logger and the host-facing plugin log."""
+    logger.warning(message)
+    if ctx is None:
+        return
+    log = getattr(ctx, "log", None)
+    if callable(log):
+        try:
+            log(message, level="warning")
+        except TypeError:
+            try:
+                log(message)
+            except Exception:
+                pass
+    elif log is not None and hasattr(log, "warning"):
+        try:
+            log.warning(message)
+        except Exception:
+            pass
+
+
+def _trim_history(history: list[str]) -> list[str]:
+    seen: set[str] = set()
+    unique: list[str] = []
+    for key in reversed(history):
+        if key not in seen:
+            seen.add(key)
+            unique.append(key)
+    unique.reverse()
+    return unique[-MAX_SPOKEN:]
+
+
+async def _load_state(
+    ctx: PluginContext,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    active_raw = await sget(ctx, ACTIVE_KEY)
+    active: dict[str, dict[str, Any]] = {}
+    if isinstance(active_raw, dict):
+        for key, meta in active_raw.items():
+            if isinstance(key, str) and isinstance(meta, dict):
+                active[key] = {
+                    "delivered": bool(meta.get("delivered")),
+                    "title": str(meta.get("title") or ""),
+                }
+    history_raw = await sget(ctx, SPOKEN_KEY)
+    history = (
+        [item for item in history_raw if isinstance(item, str)]
+        if isinstance(history_raw, list)
+        else []
+    )
+    return active, _trim_history(history)
+
+
+async def _save_state(
+    ctx: PluginContext,
+    active: dict[str, dict[str, Any]],
+    history: list[str],
+) -> None:
+    await sset(ctx, ACTIVE_KEY, active)
+    await sset(ctx, SPOKEN_KEY, _trim_history(history))
+
+
+def _merge_active(
+    active: dict[str, dict[str, Any]],
+    history: list[str],
+    alerts: list[dict[str, Any]],
+    target: str,
+    province: str,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Merge a complete valid response into active state + inactive history."""
+    history_set = set(history)
+    new_active: dict[str, dict[str, Any]] = {}
+    for alert in alerts:
+        key = _dedupe_key(target, province, alert["id"])
+        previous = active.get(key)
+        delivered = (
+            bool(previous.get("delivered"))
+            if previous is not None
+            else key in history_set
+        )
+        new_active[key] = {"delivered": delivered, "title": alert["title"]}
+    new_history = list(history)
+    for key, meta in active.items():
+        if key not in new_active and meta.get("delivered") and key not in history_set:
+            new_history.append(key)
+            history_set.add(key)
+    return new_active, _trim_history(new_history)
+
+
+def _pending_from_response(
+    active: dict[str, dict[str, Any]],
+    history: list[str],
+    alerts: list[dict[str, Any]],
+    target: str,
+    province: str,
+) -> list[dict[str, Any]]:
+    """Read-only view: warnings in this response that are not delivered yet."""
+    history_set = set(history)
+    result: list[dict[str, Any]] = []
+    for alert in alerts:
+        key = _dedupe_key(target, province, alert["id"])
+        previous = active.get(key)
+        delivered = (
+            bool(previous.get("delivered"))
+            if previous is not None
+            else key in history_set
+        )
+        if not delivered:
+            result.append({**alert, "key": key})
+    return result
+
+
 class WeatherAlertPlugin(Plugin):
     async def setup(self, ctx: PluginContext) -> None:
         await super().setup(ctx)
@@ -159,29 +292,49 @@ class WeatherAlertPlugin(Plugin):
             temp = current.get("temperature", "?")
             wind = current.get("windspeed", "?")
             lines = [f"当前气温 {temp}°C，风速 {wind} km/h。"]
-            spoken = await sget(ctx, SPOKEN_KEY) or []
-            fresh = await _fetch_new_alerts(ctx, cfg, spoken)
-            if fresh:
-                lines.append("新预警：")
-                lines.extend(f"- {item['title']}" for item in fresh)
+            fetch = await _fetch_alerts(ctx, cfg)
+            if not fetch.ok:
+                lines.append(f"暂时无法获取预警（{fetch.error}）。")
             else:
-                lines.append("没有新的预警。")
+                active, history = await _load_state(ctx)
+                pending = _pending_from_response(
+                    active,
+                    history,
+                    fetch.alerts,
+                    str(cfg.get("session_key") or ""),
+                    str(cfg.get("province") or "").strip(),
+                )
+                if pending:
+                    lines.append("新预警：" if len(pending) <= MAX_BATCH else "新预警（尚有更多待播报）：")
+                    lines.extend(f"- {item['title']}" for item in pending[:MAX_BATCH])
+                    if len(pending) > MAX_BATCH:
+                        lines.append(f"……还有 {len(pending) - MAX_BATCH} 条")
+                else:
+                    lines.append("没有新的预警。")
             # 查询只读：不把预警从配置会话的待播队列里标记掉；/weather-ack 或
-            # cron 成功投递才写 spoken。
+            # cron 成功投递才写送达状态。
             return "\n".join(lines)
 
         @ctx.command("weather-pending", description="看还没播报过的预警", usage="/weather-pending")
         async def weather_pending(caller: CallerContext, args: list[str]) -> str:
-            fresh = await _fetch_new_alerts(
-                ctx,
-                (await sget(ctx, CFG_KEY)) or {},
-                (await sget(ctx, SPOKEN_KEY)) or [],
+            cfg = await sget(ctx, CFG_KEY) or {}
+            fetch = await _fetch_alerts(ctx, cfg)
+            if not fetch.ok:
+                return f"暂时无法获取预警（{fetch.error}）。"
+            active, history = await _load_state(ctx)
+            pending = _pending_from_response(
+                active,
+                history,
+                fetch.alerts,
+                str(cfg.get("session_key") or ""),
+                str(cfg.get("province") or "").strip(),
             )
-            if not fresh:
+            if not pending:
                 return "没有未播报的预警。"
-            return "未播报的预警：\n" + "\n".join(
-                f"- {item['title']}" for item in fresh
-            )
+            lines = [f"- {item['title']}" for item in pending[:MAX_BATCH]]
+            if len(pending) > MAX_BATCH:
+                lines.append(f"……还有 {len(pending) - MAX_BATCH} 条")
+            return "未播报的预警：\n" + "\n".join(lines)
 
         @ctx.command("weather-ack", description="把当前预警标记为已说", usage="/weather-ack",
                      min_role=Role.ADMIN)
@@ -189,100 +342,121 @@ class WeatherAlertPlugin(Plugin):
             cfg = await sget(ctx, CFG_KEY) or {}
             if not str(cfg.get("province") or "").strip():
                 return "先用 /weather-set <省份> <纬度> <经度> 配置一次。"
-            spoken = await sget(ctx, SPOKEN_KEY) or []
-            fresh = await _fetch_new_alerts(ctx, cfg, spoken)
-            await _mark_spoken(ctx, fresh)
-            return f"已标记 {len(fresh)} 条为已说。"
+            fetch = await _fetch_alerts(ctx, cfg)
+            if not fetch.ok:
+                return f"暂时无法获取预警（{fetch.error}），未更新任何状态。"
+            target = str(cfg.get("session_key") or "")
+            province = str(cfg.get("province") or "").strip()
+            active, history = await _load_state(ctx)
+            new_active, new_history = _merge_active(
+                active, history, fetch.alerts, target, province
+            )
+            for meta in new_active.values():
+                meta["delivered"] = True
+            await _save_state(ctx, new_active, new_history)
+            return f"已标记 {len(new_active)} 条为已说。"
 
         @ctx.command("weather-clear", description="清空去重记录", usage="/weather-clear",
                      min_role=Role.ADMIN)
         async def weather_clear(caller: CallerContext, args: list[str]) -> str:
+            await sset(ctx, ACTIVE_KEY, {})
             await sset(ctx, SPOKEN_KEY, [])
             return "已清空去重记录。"
 
         @ctx.cron("0 * * * *", name="weather-alert-tick")
         async def tick() -> None:
-            """Hourly: fetch, filter to unseen, deliver to the configuring session."""
+            """Hourly: fetch, filter to unseen, deliver up to 20, save progress."""
             cfg = await sget(ctx, CFG_KEY) or {}
             if not _has_location(cfg) or not cfg.get("session_key"):
                 return
-            spoken = await sget(ctx, SPOKEN_KEY) or []
-            fresh = await _fetch_new_alerts(ctx, cfg, spoken)
-            if not fresh:
+            fetch = await _fetch_alerts(ctx, cfg)
+            if not fetch.ok:
+                _warn(
+                    ctx,
+                    f"weather-alert tick: 无法获取预警（{fetch.error}）；"
+                    "保留上次成功状态，下次重试",
+                )
                 return
+            target = str(cfg["session_key"])
+            province = str(cfg.get("province") or "").strip()
+            active, history = await _load_state(ctx)
+            new_active, new_history = _merge_active(
+                active, history, fetch.alerts, target, province
+            )
+            # Advance active state only after a complete valid response; a request or
+            # format failure above leaves the previous state untouched.
+            await _save_state(ctx, new_active, new_history)
+            pending = [
+                (key, meta)
+                for key, meta in new_active.items()
+                if not meta.get("delivered")
+            ]
+            if not pending:
+                return
+            batch = pending[:MAX_BATCH]
             text = "气象台有新预警，你附近可能用得上：\n" + "\n".join(
-                f"- {item['title']}" for item in fresh
+                f"- {meta['title']}" for _key, meta in batch
             )
             try:
-                await ctx.send(text, session_key=str(cfg["session_key"]))
-            except (PermissionError, RuntimeError, ValueError):
-                return  # 发送失败不动 spoken：下次 tick 重试同样的预警
-            await _mark_spoken(ctx, fresh)
+                await ctx.send(text, session_key=target)
+            except (PermissionError, RuntimeError, ValueError) as exc:
+                _warn(
+                    ctx,
+                    f"weather-alert tick: 发送失败（{type(exc).__name__}），"
+                    "保留待播报状态，下次重试",
+                )
+                return
+            for key, _meta in batch:
+                new_active[key]["delivered"] = True
+            await _save_state(ctx, new_active, new_history)
 
 
-async def _fetch_alerts(ctx: PluginContext, cfg: dict) -> list[dict[str, Any]]:
+async def _fetch_alerts(ctx: PluginContext, cfg: dict) -> AlertFetch:
+    """Fetch and validate NMC warnings; never raise on malformed responses."""
     province = str(cfg.get("province") or "").strip()
     if not province:
-        return []
+        return AlertFetch(error="未配置省份")
     from urllib.parse import quote
 
     url = f"{NMC_URL}?province={quote(province)}"
     try:
         status, body = await ctx.http.fetch(url, headers={"User-Agent": UA})
-    except (PermissionError, RuntimeError, ValueError):
-        return []
+    except (PermissionError, RuntimeError, ValueError) as exc:
+        return AlertFetch(error=f"请求失败（{type(exc).__name__}）")
     if status != 200:
-        return []
+        return AlertFetch(error=f"HTTP {status}")
     payload = _load_json(body)
     if payload is None:
-        return []
-    # findAlarm 的返回形状：{"data": {"alert": [{"title"/"alertId"...}]}}；
-    # 官方接口字段偶有调整，这里只取稳定字段，取不到就当本次没有。
-    data = payload.get("data") or {}
-    alerts = data.get("alert") or []
-    if not isinstance(alerts, list):
-        return []
+        return AlertFetch(error="响应不是有效 JSON 对象")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return AlertFetch(error="响应格式异常：data 不是对象")
+    alerts_raw = data.get("alert")
+    if not isinstance(alerts_raw, list):
+        return AlertFetch(error="响应格式异常：alert 不是列表")
     parsed: list[dict[str, Any]] = []
-    for alert in alerts:
+    seen: set[str] = set()
+    for alert in alerts_raw:
         if not isinstance(alert, dict):
             continue
         alert_id, title = _alert_identity(alert)
-        if not alert_id or not title:
+        if not alert_id or not title or alert_id in seen:
             continue
+        seen.add(alert_id)
         parsed.append({"id": alert_id, "title": title})
-    return parsed[:20]
-
-
-async def _fetch_new_alerts(
-    ctx: PluginContext, cfg: dict, spoken: list
-) -> list[dict[str, Any]]:
-    """Return unseen warnings for the configured target session and province."""
-    province = str(cfg.get("province") or "").strip()
-    if not province:
-        return []
-    target = str(cfg.get("session_key") or "")
-    seen = {str(item) for item in spoken if isinstance(item, str)}
-    fresh: list[dict[str, Any]] = []
-    local: set[str] = set()
-    for alert in await _fetch_alerts(ctx, cfg):
-        key = _dedupe_key(target, province, alert["id"])
-        if key in seen or key in local:
-            continue
-        local.add(key)
-        fresh.append({**alert, "key": key})
-    return fresh[:20]
+        if len(parsed) >= MAX_ACTIVE:
+            break
+    return AlertFetch(alerts=parsed)
 
 
 async def _mark_spoken(ctx: PluginContext, fresh: list[dict[str, Any]]) -> None:
-    keys = [
-        str(item.get("key") or "")
-        for item in fresh
-        if isinstance(item, dict) and item.get("key")
-    ]
-    if not keys:
-        return
-    spoken = [t for t in ((await sget(ctx, SPOKEN_KEY)) or []) if isinstance(t, str)]
-    for key in keys:
-        if key not in spoken:
-            spoken.append(key)
-    await sset(ctx, SPOKEN_KEY, spoken[-MAX_SPOKEN:])
+    """Backward-compatible helper: mark explicit fresh items as delivered."""
+    active, history = await _load_state(ctx)
+    for item in fresh:
+        key = str(item.get("key") or "")
+        if key:
+            active[key] = {
+                "delivered": True,
+                "title": str(item.get("title") or ""),
+            }
+    await _save_state(ctx, active, history)

@@ -74,6 +74,27 @@
         "digest": "sha256:52aca05aaad4a69832336dd36933680146f882987a43e846b42424c8e3a62e00",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.2/weather-alert-0.2.2.zip"
+      },
+      {
+        "version": "0.2.3",
+        "released_at": "2026-12-15",
+        "digest": "sha256:2209a6bfecfbe0122dfda56435001b17486fbc3b440ddbf1b7e9a1314aa1fa2b",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.3/weather-alert-0.2.3.zip"
+      },
+      {
+        "version": "0.2.4",
+        "released_at": "2026-12-15",
+        "digest": "sha256:36b9c11d962736b770807a2050febe80aa0167d4f3d99b42fefd34df397d9c40",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.4/weather-alert-0.2.4.zip"
+      },
+      {
+        "version": "0.2.5",
+        "released_at": "2026-12-15",
+        "digest": "sha256:3a20a4df7044ce56d8d305f6c782f4e95607a683b0ca0e97f5eefd290404e4f4",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.5/weather-alert-0.2.5.zip"
       }
     ],
     "bili-scroll": [
