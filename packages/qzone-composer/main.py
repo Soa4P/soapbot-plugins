@@ -159,7 +159,7 @@ class QzoneComposerPlugin(Plugin):
                     except (PermissionError, RuntimeError, ValueError):
                         continue  # 发送失败：草稿留在 storage，/qzc-confirm 仍可用
 
-        async def _draft(self, ctx: PluginContext, session: str, *, manual: bool) -> str:
+        async def _draft(ctx: PluginContext, session: str, *, manual: bool) -> str:
             counts = await sget(ctx, DAY_KEY) or {}
             bucket = counts.get(session) or {}
             if bucket.get("day") != dt.date.today().isoformat():

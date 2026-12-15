@@ -29,6 +29,7 @@ CFG_KEY = "sessions"          # session -> {"set_at": ...}
 STATS_KEY = "stats"           # session -> {"day": "YYYY-MM-DD", "count": n, "snippets": []}
 TIMELINE_KEY = "timeline"     # session -> [ {"date", "tone", "count", "note"} ] (≤30)
 FIRST_KEY = "first_talk"      # session -> {"date": "YYYY-MM-DD", "anniversaries": [YYYY]}
+DELIVERED_KEY = "delivered"   # session -> {"date": "YYYY-MM-DD", "kind": "anniversary"|"mood"}
 SNIPPET_CHARS = 60
 SNIPPETS_PER_DAY = 5
 TIMELINE_DAYS = 30
@@ -74,6 +75,47 @@ def _tone(count: int) -> str:
         if count >= floor:
             return name
     return "想念"
+
+
+def _count_of(entry: dict) -> int:
+    try:
+        return max(0, int(entry.get("count", 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _timeline_upsert(days: list, entry: dict) -> list:
+    """同一会话同一业务日期只保留一条日记（更新或插入，按日期截断）。"""
+    updated = [d for d in days if isinstance(d, dict)]
+    for index, existing in enumerate(updated):
+        if existing.get("date") == entry["date"]:
+            updated[index] = entry
+            break
+    else:
+        updated.append(entry)
+    return updated[-TIMELINE_DAYS:]
+
+
+def _anniversary_due(first_entry: dict, today_date: dt.date) -> tuple[bool, int]:
+    """周年判定独立于当日心情/消息数：只看首聊日期、是否满 30 天、今年是否已送达。"""
+    first_date = str(first_entry.get("date") or "")
+    if not first_date:
+        return False, 0
+    try:
+        origin = dt.date.fromisoformat(first_date)
+    except (TypeError, ValueError):
+        return False, 0
+    days_together = (today_date - origin).days
+    if days_together < ANNIVERSARY_MIN_DAYS:
+        return False, 0
+    if origin.month != today_date.month or origin.day != today_date.day:
+        return False, 0
+    years = first_entry.get("anniversaries") or []
+    if not isinstance(years, list):
+        years = []
+    if today_date.year in years or str(today_date.year) in years:
+        return False, 0
+    return True, days_together
 
 
 class MoodDiaryPlugin(Plugin):
@@ -130,7 +172,7 @@ class MoodDiaryPlugin(Plugin):
 
         @ctx.command("mood-forget", description="清空心情日记与统计", usage="/mood-forget")
         async def mood_forget(caller: CallerContext, args: list[str]) -> str:
-            for key in (STATS_KEY, TIMELINE_KEY, FIRST_KEY):
+            for key in (STATS_KEY, TIMELINE_KEY, FIRST_KEY, DELIVERED_KEY):
                 data = await sget(ctx, key) or {}
                 data.pop(caller.session_key, None)
                 await sset(ctx, key, data)
@@ -142,52 +184,73 @@ class MoodDiaryPlugin(Plugin):
             stats = await sget(ctx, STATS_KEY) or {}
             timeline = await sget(ctx, TIMELINE_KEY) or {}
             first = await sget(ctx, FIRST_KEY) or {}
-            today = _today()
-            now_local = dt.datetime.now()
+            delivered = await sget(ctx, DELIVERED_KEY) or {}
+            if not isinstance(cfg, dict):
+                cfg = {}
+            if not isinstance(stats, dict):
+                stats = {}
+            if not isinstance(timeline, dict):
+                timeline = {}
+            if not isinstance(first, dict):
+                first = {}
+            if not isinstance(delivered, dict):
+                delivered = {}
+            today_date = dt.date.today()
+            today = today_date.isoformat()
             for session in list(cfg.keys()):
-                entry = stats.get(session) or {"day": today, "count": 0}
-                if entry.get("day") != today:  # 钩子当天没来过：今天想念
+                entry = stats.get(session) or {}
+                if not isinstance(entry, dict) or entry.get("day") != today:
+                    # 钩子当天没来过：今天想念
                     entry = {"day": today, "count": 0, "snippets": []}
-                count = int(entry.get("count", 0))
+                count = _count_of(entry)
                 tone = _tone(count)
                 snippets = [s for s in entry.get("snippets", []) if isinstance(s, str)]
                 note = snippets[-1] if snippets else ""
+
+                # 日记按会话+业务日期 upsert；重复执行同日 tick 不新增条目。
                 days = timeline.get(session) or []
-                days = (days + [{"date": today, "tone": tone, "count": count, "note": note}])[-TIMELINE_DAYS:]
-                timeline[session] = days
+                if not isinstance(days, list):
+                    days = []
+                diary_entry = {"date": today, "tone": tone, "count": count, "note": note}
+                timeline[session] = _timeline_upsert(days, diary_entry)
                 await sset(ctx, TIMELINE_KEY, timeline)
 
-                # 纪念日：第一次对话的周年（每年一次，标记防重）。
                 first_entry = first.get(session) or {}
-                first_date = str(first_entry.get("date") or "")
-                sent_line = ""
-                if first_date and first_date != today:
-                    try:
-                        origin = dt.date.fromisoformat(first_date)
-                        days_together = (dt.date.today() - origin).days
-                        if (
-                            days_together >= ANNIVERSARY_MIN_DAYS
-                            and origin.month == dt.date.today().month
-                            and origin.day == dt.date.today().day
-                            and dt.date.today().year not in (first_entry.get("anniversaries") or [])
-                        ):
-                            first_entry["anniversaries"] = list(first_entry.get("anniversaries") or []) + [
-                                dt.date.today().year
-                            ]
-                            first[session] = first_entry
-                            await sset(ctx, FIRST_KEY, first)
-                            sent_line = ANNIVERSARY_LINE.format(days=days_together)
-                    except ValueError:
-                        pass
+                if not isinstance(first_entry, dict):
+                    first_entry = {}
+                anniversary_due, days_together = _anniversary_due(first_entry, today_date)
+                sent_state = delivered.get(session) or {}
+                sent_today = isinstance(sent_state, dict) and sent_state.get("date") == today
 
-                # 主动一句：仅当日基调极端（开心/想念）且开启了日记的会话，每天 ≤1 条。
-                if tone in ("开心", "想念"):
-                    line = sent_line or MOOD_NOTES.get(tone, "").format(note=note) if note or sent_line else MOOD_NOTES.get(tone, "")
-                    if tone == "想念" and not sent_line:
-                        line = MOOD_NOTES["想念"]
-                    if line:
-                        try:
-                            await ctx.send(line, session_key=session)
-                        except (PermissionError, RuntimeError, ValueError):
-                            pass
+                # 发送状态与日记是否存在分开：只有确认发送成功才记 delivered；
+                # 周年优先于普通心情句，发送成功后（且仅成功后）登记年份与当日状态。
+                line = ""
+                kind = ""
+                if not sent_today:
+                    if anniversary_due:
+                        line = ANNIVERSARY_LINE.format(days=days_together)
+                        kind = "anniversary"
+                    elif tone in ("开心", "想念"):
+                        if tone == "想念":
+                            line = MOOD_NOTES["想念"]
+                        elif note:
+                            line = MOOD_NOTES["开心"].format(note=note)
+                        else:
+                            line = "今天聊得特别热，记一笔。"
+                        kind = "mood"
+                if line:
+                    try:
+                        await ctx.send(line, session_key=session)
+                    except (PermissionError, RuntimeError, ValueError):
+                        continue  # 未送达：不登记年份/当日状态，下一轮可重试
+
+                    if kind == "anniversary":
+                        years = list(first_entry.get("anniversaries") or [])
+                        if today_date.year not in years:
+                            years.append(today_date.year)
+                        first_entry["anniversaries"] = years
+                        first[session] = first_entry
+                        await sset(ctx, FIRST_KEY, first)
+                    delivered[session] = {"date": today, "kind": kind}
+                    await sset(ctx, DELIVERED_KEY, delivered)
                 # 当日计数清零由下一次钩子按日期翻页处理，这里不动 stats。

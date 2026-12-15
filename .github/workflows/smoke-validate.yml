@@ -9,6 +9,7 @@ on:
     paths:
       - "packages/**"
       - "scripts/smoke_validate.py"
+      - "scripts/check_plugin_delivery.py"
       - ".github/workflows/smoke-validate.yml"
   schedule:
     - cron: "30 4 * * *"
@@ -83,3 +84,17 @@ jobs:
             echo "note: base func_smoke has no --packages-dir; running against the base packages"
             python "$func" --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
           fi
+
+      # 交付回归（第五轮 P-08..P-14）：固定时钟 + 模拟 storage/http/send 驱动
+      # 插件真实代码，覆盖草稿、跨日额度、重试送达状态与日记 upsert。
+      - name: Delivery regressions
+        run: |
+          delivery=scripts/check_plugin_delivery.py
+          if [ -f .base/scripts/check_plugin_delivery.py ]; then
+            echo "using the base commit's delivery regression script"
+            delivery=.base/scripts/check_plugin_delivery.py
+          elif [ ! -f "$delivery" ]; then
+            echo "note: base commit has no delivery regression script; skipping"
+            exit 0
+          fi
+          python "$delivery" --packages-dir packages --plugins "${{ env.PLUGINS || inputs.plugins || '' }}"
