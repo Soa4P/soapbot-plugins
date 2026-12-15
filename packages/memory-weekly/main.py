@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 import time
+from typing import Any
 
 from soapbot.plugins.base import Plugin
 from soapbot.plugins.context import CallerContext, PluginContext

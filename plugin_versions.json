@@ -67,6 +67,13 @@
         "digest": "sha256:01216ac12c3498fcb00ab4b2011c0ffe08ba8fda572d3d394ce1aa1d33e7a725",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.1/weather-alert-0.2.1.zip"
+      },
+      {
+        "version": "0.2.2",
+        "released_at": "2026-12-15",
+        "digest": "sha256:52aca05aaad4a69832336dd36933680146f882987a43e846b42424c8e3a62e00",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/weather-alert-0.2.2/weather-alert-0.2.2.zip"
       }
     ],
     "bili-scroll": [
@@ -354,6 +361,13 @@
         "digest": "sha256:0414e0fefef15ee5280fff74660a281b24890a6b7b52e083013ffcb43b774bf7",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/memory-weekly-0.1.3/memory-weekly-0.1.3.zip"
+      },
+      {
+        "version": "0.1.4",
+        "released_at": "2026-12-15",
+        "digest": "sha256:6c3bc2d69b71b928198728314471202b1f692b9bc7558757c8f66b9c9472d420",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/memory-weekly-0.1.4/memory-weekly-0.1.4.zip"
       }
     ],
     "qzone-composer": [
@@ -444,6 +458,13 @@
         "digest": "sha256:709e6870396ebb73bd146d28b5955839dd029afb699839638e19371574244d18",
         "min_host_version": "0.1.0",
         "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/skill-tree-1.0.2/skill-tree-1.0.2.zip"
+      },
+      {
+        "version": "1.0.3",
+        "released_at": "2026-12-15",
+        "digest": "sha256:9087fe52aad455bfaaf3ed07cd12e8b37ae8d4117ccf686ee86b89b070244c2a",
+        "min_host_version": "0.1.0",
+        "download": "https://github.com/Soa4P/soapbot-plugins/releases/download/skill-tree-1.0.3/skill-tree-1.0.3.zip"
       }
     ],
     "weather": [
