@@ -8,19 +8,38 @@ AstrBot_Plugins_Collection 的 validate-plugin-smoke 移植：PR 只测变更插
 
 失败即 exit 1 并逐条列原因；成功也是逐条列证据（插件名 + 模式 + 加载耗时）。
 宿主来源：``--host-import``（默认 soapbot，CI 用 pip install 从钉住的 ref 装）。
+加载用的模块（plugins.loader / plugins.dispatch / plugins.supervisor /
+security.audit）一律按这个前缀导入，开跑前打印宿主的名称、版本与文件路径，
+所以输出本身就能证明这一轮用的是哪个宿主。宿主导入不了直接 exit 2。
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import shutil
 import sys
 import tempfile
 import time
 from pathlib import Path
+from types import ModuleType
 
 PACKAGES_DIR_NAME = "packages"
+
+
+def _host_module(host_import: str, dotted: str) -> ModuleType:
+    """Import ``<host_import>.<dotted>``: ``--host-import`` decides which host
+    actually loads the plugins, not just which package has to be importable."""
+    return importlib.import_module(f"{host_import}.{dotted}")
+
+
+def describe_host(host_import: str) -> str:
+    """Name, version and origin of the host package, for the run's evidence line."""
+    host = importlib.import_module(host_import)
+    version = getattr(host, "__version__", "?")
+    origin = getattr(host, "__file__", None) or "?"
+    return f"{host_import} {version} @ {origin}"
 
 
 async def smoke_one(
@@ -31,23 +50,22 @@ async def smoke_one(
     """Copy one package into a fresh plugins dir, load it through the real
     host loader, report (ok, detail). A fresh dir per plugin keeps a broken
     package from poisoning its neighbours."""
-    host = __import__(host_import)
-    from soapbot.plugins.dispatch import PluginManager
-    from soapbot.plugins.loader import PluginLoader
-    from soapbot.plugins.supervisor import PluginSupervisor
-    from soapbot.security.audit import AuditLog
+    plugin_manager_cls = _host_module(host_import, "plugins.dispatch").PluginManager
+    plugin_loader_cls = _host_module(host_import, "plugins.loader").PluginLoader
+    plugin_supervisor_cls = _host_module(host_import, "plugins.supervisor").PluginSupervisor
+    audit_log_cls = _host_module(host_import, "security.audit").AuditLog
 
     with tempfile.TemporaryDirectory() as temp:
         plugins_dir = Path(temp) / "plugins"
         plugins_dir.mkdir()
         shutil.copytree(package_dir, plugins_dir / package_dir.name)
 
-        loader = PluginLoader(
+        loader = plugin_loader_cls(
             plugins_dir=plugins_dir,
-            audit=AuditLog(),
-            supervisor=PluginSupervisor(),
+            audit=audit_log_cls(),
+            supervisor=plugin_supervisor_cls(),
         )
-        manager = PluginManager(loader)
+        manager = plugin_manager_cls(loader)
         manager.install_isolation(supervisor=loader.supervisor)
         discovered = loader.discover().found
         if not discovered:
@@ -100,6 +118,14 @@ def main() -> int:
     if not wanted:
         print("没有要冒烟的插件。")
         return 0
+
+    # 宿主导入失败是环境问题，不是某个插件的问题：一次说清，不逐包重复报同一个错。
+    try:
+        host_desc = describe_host(args.host_import)
+    except ImportError as exc:
+        print(f"宿主 {args.host_import!r} 无法导入：{exc}")
+        return 2
+    print(f"宿主：{host_desc}")
 
     failures: list[str] = []
     for name in wanted:

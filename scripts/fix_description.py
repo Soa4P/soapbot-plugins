@@ -8,6 +8,11 @@ typography convention the host accepts), folded newlines become spaces, and the
 value is re-emitted as a JSON double-quoted scalar (valid YAML, immune to
 ``#``-comment and special-character parsing in plain style).
 
+The rewritten text is checked by the host's own manifest validator *before* the
+file is written: a rewrite the host would still reject leaves the manifest on
+disk untouched and exits 1. ``--dry-run`` runs the same check and prints the
+result instead of writing it.
+
 Usage: python scripts/fix_description.py <package-name> [--dry-run]
 """
 
@@ -64,22 +69,23 @@ def main() -> int:
         out.append(line)
 
     new_raw = "\n".join(out)
+
+    # Verify through the host's own validator *before* touching the file: the
+    # rewrite only lands when the host would accept it, so a rejected rewrite
+    # leaves the original manifest on disk exactly as it was.
+    sys.path.insert(0, str(ROOT / ".." / "soapbot" / "src"))
+    from soapbot.plugins.manifest import parse_manifest
+
+    try:
+        parse_manifest(yaml.safe_load(new_raw))
+    except Exception as exc:  # 宿主任何一种拒绝都算拒绝；原文件不动
+        print(f"重写后宿主校验仍拒绝（{manifest} 未改动）：{exc}")
+        return 1
+
     if dry:
         print(new_raw)
         return 0
     manifest.write_text(new_raw, encoding="utf-8")
-
-    # Verify through the host's own validator: the rewrite is only done when the
-    # host would accept it.
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".." / "soapbot" / "src"))
-    from soapbot.plugins.manifest import ManifestError, parse_manifest
-
-    try:
-        data2 = yaml.safe_load(manifest.read_text(encoding="utf-8"))
-        parse_manifest(data2)
-    except Exception as exc:
-        print(f"重写后宿主校验仍拒绝：{exc}")
-        return 1
     print(f"{name}: description 已重写并通过宿主校验（{len(old)} → {len(new)} 字符）")
     return 0
 
